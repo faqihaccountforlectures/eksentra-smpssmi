@@ -312,6 +312,9 @@
                 Siswa: <strong id="modalStudentName" class="text-slate-900 font-bold"></strong> • 
                 Tahun Ajaran: <strong id="modalYearName" class="text-slate-900 font-bold"></strong>
             </p>
+            <p class="text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1.5 mt-2">
+                Predikat otomatis dari nilai angka: <strong>A</strong> (85–100), <strong>B</strong> (75–84), <strong>C</strong> (60–74), <strong>D</strong> (0–59).
+            </p>
         </div>
 
         <form id="gradeForm" method="POST" action="" class="space-y-4 text-xs">
@@ -393,18 +396,52 @@
 </div>
 
 <script>
+    function getPredicateFromScore(rawValue) {
+        const trimmed = String(rawValue ?? '').trim();
+        if (trimmed === '' || !/^\d+$/.test(trimmed)) {
+            return '';
+        }
+
+        const score = Number(trimmed);
+        if (score >= 85 && score <= 100) return 'A';
+        if (score >= 75 && score <= 84) return 'B';
+        if (score >= 60 && score <= 74) return 'C';
+        if (score >= 0 && score <= 59) return 'D';
+        return '';
+    }
+
+    function bindScoreToPredicate(scoreInputId, gradeSelectId) {
+        const scoreInput = document.getElementById(scoreInputId);
+        const gradeSelect = document.getElementById(gradeSelectId);
+        if (!scoreInput || !gradeSelect) return;
+
+        const syncPredicate = () => {
+            gradeSelect.value = getPredicateFromScore(scoreInput.value);
+        };
+
+        scoreInput.addEventListener('input', syncPredicate);
+        scoreInput.addEventListener('change', syncPredicate);
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        bindScoreToPredicate('inputGanjilScore', 'inputGanjilGrade');
+        bindScoreToPredicate('inputGenapScore', 'inputGenapGrade');
+    });
+
     function openGradeModal(regId, studentName, yearName, ganjilGrade, ganjilScore, ganjilNotes, genapGrade, genapScore, genapNotes, actionUrl) {
         document.getElementById('modalStudentName').textContent = studentName;
         document.getElementById('modalYearName').textContent = yearName;
 
         // Ganjil
-        document.getElementById('inputGanjilGrade').value = ganjilGrade || '';
-        document.getElementById('inputGanjilScore').value = ganjilScore || '';
+        const resolvedGanjilScore = ganjilScore ?? '';
+        document.getElementById('inputGanjilScore').value = resolvedGanjilScore;
+        document.getElementById('inputGanjilGrade').value = getPredicateFromScore(resolvedGanjilScore) || ganjilGrade || '';
         document.getElementById('inputGanjilNotes').value = ganjilNotes || '';
 
         // Genap
-        document.getElementById('inputGenapGrade').value = genapGrade || '';
-        document.getElementById('inputGenapScore').value = genapScore || '';
+        const resolvedGenapScore = genapScore ?? '';
+        document.getElementById('inputGenapScore').value = resolvedGenapScore;
+        document.getElementById('inputGenapGrade').value = getPredicateFromScore(resolvedGenapScore) || genapGrade || '';
         document.getElementById('inputGenapNotes').value = genapNotes || '';
 
         document.getElementById('gradeForm').action = actionUrl;

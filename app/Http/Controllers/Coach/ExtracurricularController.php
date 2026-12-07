@@ -228,67 +228,43 @@ class ExtracurricularController extends Controller
 
         $academicYear = AcademicYear::findOrFail($validated['academic_year_id']);
 
-        // 1. Simpan/Update Semester Ganjil
-        if (!empty($validated['ganjil_grade'])) {
-            ExtracurricularGrade::updateOrCreate(
-                [
-                    'registration_id' => $registration->id,
-                    'academic_year_id' => $academicYear->id,
-                    'semester' => 'ganjil',
-                ],
-                [
-                    'coach_id' => $extracurricular->coach_id,
-                    'grade' => $validated['ganjil_grade'],
-                    'score' => $validated['ganjil_score'] ?? null,
-                    'notes' => $validated['ganjil_notes'] ?? null,
-                ]
-            );
-        } else {
-            // Jika dikosongkan, hapus penilaian ganjil untuk tahun ajaran ini
-            ExtracurricularGrade::where([
-                'registration_id' => $registration->id,
-                'academic_year_id' => $academicYear->id,
-                'semester' => 'ganjil',
-            ])->delete();
-        }
+        $gradeParts = [];
+        foreach (['ganjil' => 'Ganjil', 'genap' => 'Genap'] as $semesterKey => $semesterLabel) {
+            $rawScore = $validated["{$semesterKey}_score"] ?? null;
+            $score = ($rawScore !== null && $rawScore !== '') ? (int) $rawScore : null;
+            $grade = ExtracurricularGrade::predicateFromScore($score) ?? ($validated["{$semesterKey}_grade"] ?? null);
+            $notes = $validated["{$semesterKey}_notes"] ?? null;
 
-        // 2. Simpan/Update Semester Genap
-        if (!empty($validated['genap_grade'])) {
-            ExtracurricularGrade::updateOrCreate(
-                [
+            if (!empty($grade)) {
+                ExtracurricularGrade::updateOrCreate(
+                    [
+                        'registration_id' => $registration->id,
+                        'academic_year_id' => $academicYear->id,
+                        'semester' => $semesterKey,
+                    ],
+                    [
+                        'coach_id' => $extracurricular->coach_id,
+                        'grade' => $grade,
+                        'score' => $score,
+                        'notes' => $notes,
+                    ]
+                );
+
+                $scoreText = $score !== null ? " (Skor: {$score})" : '';
+                $gradeParts[] = "{$semesterLabel}: {$grade}{$scoreText}";
+            } else {
+                // Jika dikosongkan, hapus penilaian semester ini untuk tahun ajaran terkait
+                ExtracurricularGrade::where([
                     'registration_id' => $registration->id,
                     'academic_year_id' => $academicYear->id,
-                    'semester' => 'genap',
-                ],
-                [
-                    'coach_id' => $extracurricular->coach_id,
-                    'grade' => $validated['genap_grade'],
-                    'score' => $validated['genap_score'] ?? null,
-                    'notes' => $validated['genap_notes'] ?? null,
-                ]
-            );
-        } else {
-            // Jika dikosongkan, hapus penilaian genap untuk tahun ajaran ini
-            ExtracurricularGrade::where([
-                'registration_id' => $registration->id,
-                'academic_year_id' => $academicYear->id,
-                'semester' => 'genap',
-            ])->delete();
+                    'semester' => $semesterKey,
+                ])->delete();
+            }
         }
 
         $studentUser = $registration->student;
         $studentName = $studentUser?->studentProfile?->full_name ?? $studentUser?->display_name ?? '-';
         $studentNis  = $studentUser?->studentProfile?->nis ?? $studentUser?->username ?? '-';
-
-        $gradeParts = [];
-        if (!empty($validated['ganjil_grade'])) {
-            $scoreText = isset($validated['ganjil_score']) && $validated['ganjil_score'] !== '' ? " (Skor: {$validated['ganjil_score']})" : '';
-            $gradeParts[] = "Ganjil: {$validated['ganjil_grade']}{$scoreText}";
-        }
-        if (!empty($validated['genap_grade'])) {
-            $scoreText = isset($validated['genap_score']) && $validated['genap_score'] !== '' ? " (Skor: {$validated['genap_score']})" : '';
-            $gradeParts[] = "Genap: {$validated['genap_grade']}{$scoreText}";
-        }
 
         $gradeSummary = !empty($gradeParts) ? implode(', ', $gradeParts) : 'Penilaian dikosongkan/direset';
 

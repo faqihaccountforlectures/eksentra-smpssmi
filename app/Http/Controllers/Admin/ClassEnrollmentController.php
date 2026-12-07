@@ -60,15 +60,22 @@ class ClassEnrollmentController extends Controller
     public function addStudents($classId)
     {
         $activeYear = AcademicYear::where('is_active', true)->first();
+        if (!$activeYear) {
+            return redirect('/dashboard')->with('error', 'Belum ada Tahun Ajaran yang aktif. Silakan seting dulu di menu Tahun Ajaran.');
+        }
+
         $classRoom = ClassRoom::findOrFail($classId);
 
-        // Cari siswa (role='siswa') yang BELUM masuk di class_enrollments untuk tahun ajaran aktif ini
+        // Cari siswa aktif (role='siswa' & status='aktif') yang BELUM masuk di class_enrollments untuk tahun ajaran aktif ini
         $enrolledStudentIds = ClassEnrollment::where('academic_year_id', $activeYear->id)
             ->pluck('student_id')
             ->toArray();
 
         $availableStudents = User::with('studentProfile')
             ->where('role', 'siswa')
+            ->whereHas('studentProfile', function ($query) {
+                $query->where('status', 'aktif');
+            })
             ->whereNotIn('id', $enrolledStudentIds)
             ->orderBy(StudentProfile::select('full_name')->whereColumn('student_profiles.user_id', 'users.id'), 'asc')
             ->get();
@@ -89,6 +96,15 @@ class ClassEnrollmentController extends Controller
         ]);
 
         $activeYear = AcademicYear::where('is_active', true)->first();
+        if (!$activeYear) {
+            return redirect('/dashboard')->with('error', 'Belum ada Tahun Ajaran yang aktif. Silakan seting dulu di menu Tahun Ajaran.');
+        }
+
+        ClassRoom::findOrFail($classId);
+
+        if ($this->hasInactiveStudents($request->student_ids)) {
+            return back()->with('error', 'Hanya siswa berstatus aktif yang dapat dimasukkan ke dalam kelas (siswa alumni/keluar tidak dapat ditambahkan).');
+        }
         
         DB::beginTransaction();
         try {
@@ -193,6 +209,15 @@ class ClassEnrollmentController extends Controller
         ]);
 
         $activeYear = AcademicYear::where('is_active', true)->first();
+        if (!$activeYear) {
+            return redirect('/dashboard')->with('error', 'Belum ada Tahun Ajaran yang aktif.');
+        }
+
+        ClassRoom::findOrFail($classId);
+
+        if ($this->hasInactiveStudents($request->student_ids)) {
+            return back()->with('error', 'Hanya siswa berstatus aktif yang dapat dinaikkan ke kelas tujuan (siswa alumni/keluar tidak dapat ditambahkan).');
+        }
         
         DB::beginTransaction();
         try {
@@ -288,6 +313,10 @@ class ClassEnrollmentController extends Controller
         ]);
 
         $activeYear = AcademicYear::where('is_active', true)->first();
+        if (!$activeYear) {
+            return redirect('/dashboard')->with('error', 'Belum ada Tahun Ajaran yang aktif.');
+        }
+
         $graduatingStudentIds = $request->input('student_ids', []); // Yang dicentang (Lulus)
         $allStudentIds = $request->input('all_student_ids', []);
         $destinationClassId = $request->input('destination_class_id');
@@ -328,5 +357,20 @@ class ClassEnrollmentController extends Controller
             DB::rollBack();
             return back()->with('error', 'Terjadi kesalahan saat memproses data: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Memastikan seluruh ID siswa yang dipilih merupakan siswa berstatus aktif.
+     */
+    private function hasInactiveStudents(array $studentIds): bool
+    {
+        return User::whereIn('id', $studentIds)
+            ->where(function ($query) {
+                $query->where('role', '!=', 'siswa')
+                    ->orWhereDoesntHave('studentProfile', function ($q) {
+                        $q->where('status', 'aktif');
+                    });
+            })
+            ->exists();
     }
 }

@@ -16,7 +16,7 @@ class PaymentSeeder extends Seeder
      * Run the database seeds.
      * Membuat data transaksi pembayaran iuran eskul:
      * - TA 2025/2026: Lunas semua (Juli 2025 - Juni 2026), status verified.
-     * - TA 2026/2027: Berjalan sampai Oktober 2026 (Juli-Sep lunas, Oktober campur verified & pending).
+     * - TA 2026/2027: Berjalan sampai November 2026 (Juli-Sep lunas, Oktober campur verified & pending, November 3 pending & 2 belum bayar).
      * - Tanggal bayar: tanggal 1 - 5 setiap bulannya.
      * - Metode pembayaran: kombinasi transfer bank dan tunai (cash).
      */
@@ -101,7 +101,7 @@ class PaymentSeeder extends Seeder
         }
 
         // ========================================================
-        // 2. PEMBAYARAN TA 2026/2027 (Juli - Oktober 2026)
+        // 2. PEMBAYARAN TA 2026/2027 (Juli - November 2026)
         // ========================================================
         if ($year2026) {
             $registrations2026 = ExtracurricularRegistration::with('extracurricular')
@@ -109,27 +109,38 @@ class PaymentSeeder extends Seeder
                 ->get();
 
             $months2026 = [
-                ['name' => 'Juli', 'm' => 7, 'y' => 2026, 'all_verified' => true],
-                ['name' => 'Agustus', 'm' => 8, 'y' => 2026, 'all_verified' => true],
-                ['name' => 'September', 'm' => 9, 'y' => 2026, 'all_verified' => true],
-                ['name' => 'Oktober', 'm' => 10, 'y' => 2026, 'all_verified' => false],
+                ['name' => 'Juli', 'm' => 7, 'y' => 2026, 'mode' => 'all_verified'],
+                ['name' => 'Agustus', 'm' => 8, 'y' => 2026, 'mode' => 'all_verified'],
+                ['name' => 'September', 'm' => 9, 'y' => 2026, 'mode' => 'all_verified'],
+                ['name' => 'Oktober', 'm' => 10, 'y' => 2026, 'mode' => 'october'],
+                ['name' => 'November', 'm' => 11, 'y' => 2026, 'mode' => 'november'],
             ];
+
+            $totalRegs2026 = $registrations2026->count();
 
             foreach ($registrations2026 as $regIdx => $reg) {
                 $fee = $reg->extracurricular ? $reg->extracurricular->fee : 100000;
 
                 foreach ($months2026 as $mIdx => $m) {
-                    // Untuk bulan Oktober 2026 (bulan berjalan):
-                    // - 60% siswa sudah verified
-                    // - 25% siswa baru upload (pending)
-                    // - 15% siswa belum bayar sama sekali (tidak di-create pembayarannya)
-                    if (!$m['all_verified']) {
+                    if ($m['mode'] === 'october') {
+                        // Untuk bulan Oktober 2026:
+                        // - 60% siswa sudah verified
+                        // - 25% siswa baru upload (pending)
+                        // - 15% siswa belum bayar sama sekali (tidak di-create pembayarannya)
                         $mod = ($regIdx % 10);
                         if ($mod >= 8) {
-                            // 15-20% belum bayar, lewati agar tampil sebagai "Belum Lunas"
                             continue;
                         }
                         $status = ($mod >= 5) ? 'pending' : 'verified';
+                    } elseif ($m['mode'] === 'november') {
+                        // Untuk bulan November 2026:
+                        // - Sisakan 2 record terakhir belum dibayar (skip)
+                        // - Sisakan 3 record sebelumnya belum diverifikasi (pending)
+                        // - Sisanya sudah diverifikasi (verified)
+                        if ($regIdx >= $totalRegs2026 - 2) {
+                            continue;
+                        }
+                        $status = ($regIdx >= $totalRegs2026 - 5) ? 'pending' : 'verified';
                     } else {
                         $status = 'verified';
                     }
@@ -139,7 +150,7 @@ class PaymentSeeder extends Seeder
                     $minute = ($regIdx * 11) % 60;
                     $paymentDate = Carbon::create($m['y'], $m['m'], $day, $hour, $minute, 0);
 
-                    $isTransfer = (($regIdx + $mIdx) % 4 !== 0);
+                    $isTransfer = ($status === 'pending') || (($regIdx + $mIdx) % 4 !== 0);
                     $method = $isTransfer ? 'transfer' : 'cash';
 
                     $proof = null;
@@ -147,7 +158,7 @@ class PaymentSeeder extends Seeder
                         $proof = $existingProofFiles[($regIdx + $mIdx) % count($existingProofFiles)];
                     }
 
-                    Payment::updateOrCreate(
+                    $payment = Payment::updateOrCreate(
                         [
                             'registration_id' => $reg->id,
                             'month' => $m['name'],
@@ -159,10 +170,12 @@ class PaymentSeeder extends Seeder
                             'proof_of_payment' => $proof,
                             'payment_status' => $status,
                             'verified_by' => ($status === 'verified') ? $adminId : null,
-                            'created_at' => $paymentDate,
-                            'updated_at' => ($status === 'verified') ? $paymentDate->copy()->addHours(3) : $paymentDate,
                         ]
                     );
+                    $payment->timestamps = false;
+                    $payment->created_at = $paymentDate;
+                    $payment->updated_at = ($status === 'verified') ? $paymentDate->copy()->addHours(3) : $paymentDate;
+                    $payment->save();
                 }
             }
         }
